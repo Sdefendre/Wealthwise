@@ -1,45 +1,50 @@
 # WealthWise
 
-Marketing site: https://sdefendre.github.io/Wealthwise/
+Live demo: <https://sdefendre.github.io/Wealthwise/>
 
-A Defendre Solutions product by Steve Defendre. Next.js money dashboard. Import a CSV or PDF bank statement, chart the rows, or start from the bundled sample. No Plaid. No live bank login.
+A Next.js money dashboard. Import a CSV bank statement, see totals and charts, or start from the bundled sample. No Plaid, no bank login, no hosted account.
+
+A DefendreSolutions project.
 
 ## What it does
 
-The dashboard opens with a small sample statement. You can download that CSV, or drop in your own export.
+The dashboard opens from a bundled sample statement. You can download that CSV as a template, or drop in your own export.
 
-CSV import is parsed in the browser. Date, Description, and Amount columns are required. Category and Account are optional.
+CSV import runs in the browser (`lib/finance.ts`). The file needs a header row with Date, Description, and Amount. Category and Account are optional and extra columns are ignored. Dates can be `YYYY-MM-DD`, `MM/DD/YYYY`, `DD/MM/YYYY`, `MMM D, YYYY`, or `D MMM YYYY`. Positive amounts count as income, negative as expenses.
 
-PDF import hits `/api/upload` and uses Mistral OCR when `MISTRAL_API_KEY` is set. That path writes extracted rows through Drizzle into Postgres.
+From the loaded rows the dashboard shows totals for income, expenses, savings, and investments, a savings rate, an income share breakdown, a monthly cashflow area chart, an expense pie chart, monthly expense bars, account balances, and recent transactions.
 
-Charts (income, expenses, cashflow, categories) come from the transactions currently loaded. They are not a live bank balance.
+The transactions page (`/transactions`) lists rows read from Postgres with income, expense, and net summary cards.
 
-Supabase email login and signup are in the app. Middleware sends unauthenticated requests to `/auth/login`. You need your own Supabase project. This is not a hosted finance product.
+The analytics page (`/analytics`) shows fixed sample metrics for layout purposes. It is not connected to the database or to the imported rows.
 
-Contact: [steve@defendresolutions.com](mailto:steve@defendresolutions.com)
+`POST /api/upload` is a server route that sends a file to Mistral for OCR and writes the extracted rows to Postgres through Drizzle. No page calls it yet; the in-app uploader accepts CSV only.
+
+Supabase email login and signup live under `/auth`, and `middleware.ts` redirects signed-out requests to `/auth/login`. You need your own Supabase project for that, and a Postgres database for persisted rows. The GitHub Pages demo is the static site in `docs/`; it does not run the Next.js app.
 
 ## Tech stack
 
 | Category | Technology |
 | --- | --- |
-| Framework | Next.js 14 (App Router) |
+| Framework | Next.js 15 (App Router) |
 | UI library | React 18 |
 | Language | TypeScript |
 | Styling | Tailwind CSS, shadcn/ui |
 | Charts | Recharts |
-| Database | PostgreSQL via Drizzle ORM |
-| Auth | Supabase Auth (email and password) |
-| Optional OCR | Mistral AI |
-| Package manager | Bun (`bun.lock`). npm scripts in `package.json` also work. |
+| Database | PostgreSQL via Drizzle ORM (`drizzle/`), plus a Prisma client (`prisma/`) used by the transactions page |
+| Auth | Supabase Auth, email and password (`@supabase/ssr`) |
+| Optional OCR | Mistral chat completions API |
+| Tests | Vitest |
+| Package manager | Bun (`bun.lock`). The npm scripts in `package.json` also work. |
 
 ## Getting started
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) (CI uses `bun install --frozen-lockfile`)
-- [Node.js](https://nodejs.org/) 22.9 or newer (`bun run migrate` runs `tsx --env-file-if-exists`)
-- A Postgres database if you want `migrate` and PDF import to persist rows
-- A Supabase project if you want login and signup
+- [Bun](https://bun.sh/) (CI runs `bun install --frozen-lockfile`)
+- [Node.js](https://nodejs.org/) 22.9 or newer (`bun run migrate` uses `tsx --env-file-if-exists`)
+- A Postgres database for migrations, the transactions page, and the OCR upload route
+- A Supabase project for login and signup
 
 ### Setup
 
@@ -55,10 +60,11 @@ cp .env.example .env.local
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 DATABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
 MISTRAL_API_KEY=
 ```
 
-`MISTRAL_API_KEY` is optional. CSV import works without it.
+`SUPABASE_SERVICE_ROLE_KEY` and `MISTRAL_API_KEY` are optional. CSV import and the charts work without them. See `.env.example` for where to find each value.
 
 2. Install dependencies:
 
@@ -66,55 +72,78 @@ MISTRAL_API_KEY=
 bun install
 ```
 
-3. Run database migrations:
+3. Generate the Prisma client if you plan to open the transactions page:
+
+```bash
+bunx prisma generate
+```
+
+4. Apply database migrations:
 
 ```bash
 bun run migrate
 ```
 
-4. Start the development server:
+5. Start the development server:
 
 ```bash
 bun run dev
 ```
 
+The app runs at <http://localhost:3000>.
+
 > **Note:** Never commit real bank statements, exports, account numbers, or `.env` files. Use `fixtures/` (such as `fixtures/sample-statement.csv`) with fake data only.
 
 ### Scripts
 
-These names are the ones in `package.json`. Run them with Bun or npm.
+These are the scripts in `package.json`. Run them with Bun or npm.
 
 | Script | Command | What it does |
 | --- | --- | --- |
-| Dev server | `bun run dev` | Next.js on http://localhost:3000 |
+| Dev server | `bun run dev` | `next dev` on <http://localhost:3000> |
 | Production build | `bun run build` | `next build` |
 | Production server | `bun run start` | `next start` |
 | Lint | `bun run lint` | `next lint` |
-| Tests | `bun run test` | Vitest |
-| Migrations | `bun run migrate` | Applies Drizzle migrations. Loads `DATABASE_URL` from `.env.local` if present, or from the environment (requires Node 22.9+ for `--env-file-if-exists`). |
+| Tests | `bun run test` | `vitest`. Watch mode by default; add `-- run` for a single pass |
+| Migrations | `bun run migrate` | Applies the Drizzle migrations in `drizzle/migrations`. Reads `DATABASE_URL` from `.env.local` if present, otherwise from the environment |
 
-`npm run dev`, `npm run build`, `npm run start`, `npm run lint`, `npm run test`, and `npm run migrate` call the same scripts.
+`npm run dev`, `npm run build`, `npm run start`, `npm run lint`, `npm run test`, and `npm run migrate` call the same commands.
+
+Tests cover CSV parsing and the sample fixture (`fixtures/sample-statement.test.ts`) and shared helpers (`lib/utils.test.ts`).
 
 ### Database
+
+The schema is `drizzle/schema.ts` and the migration history is `drizzle/migrations`.
 
 ```bash
 bunx drizzle-kit generate
 bun run migrate
 ```
 
+The transactions page reads through the Prisma client in `lib/prisma.ts`, which is built from `prisma/schema.prisma`. The OCR upload route and the migration script write and read through Drizzle.
+
 ## Project structure
 
 ```
 Wealthwise/
-├── app/                 # App Router pages, auth, and /api/upload
-├── components/          # Dashboard, statement upload, shadcn/ui
-├── docs/                # Static marketing site for GitHub Pages
-├── drizzle/             # Schema and migrations
-├── fixtures/            # Fake sample statement data (`sample-statement.csv`)
-├── lib/                 # CSV parsing, env validation, db, Supabase
-└── scripts/migrate.ts   # `bun run migrate`
+├── app/                 # App Router: landing, dashboard, analytics, transactions, auth, /api/upload
+├── components/          # Landing page, dashboard, statement upload, shadcn/ui primitives
+├── docs/                # Static marketing site deployed to GitHub Pages
+├── drizzle/             # Drizzle schema and SQL migrations
+├── fixtures/            # Sample statement CSV and its test
+├── hooks/               # use-mobile, use-toast
+├── lib/                 # CSV parsing and summaries, db, prisma, env, Supabase helpers
+├── prisma/              # Prisma schema used by the transactions page
+├── public/              # Placeholder images
+├── scripts/migrate.ts   # `bun run migrate`
+├── styles/, types/      # Shared CSS and CSV type declarations
+└── middleware.ts        # Supabase session check and auth redirects
 ```
+
+## Contributing
+
+Issues and pull requests are welcome. Run `bun run lint` and `bun run test` before opening a PR, and use fake statements only. Security reports go through `SECURITY.md`, not public issues.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+[MIT](LICENSE) © Steve Defendre
