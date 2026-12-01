@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { getPublicEnv } from '@/lib/env'
 
 export async function POST(request: Request) {
-  const cookieStore = cookies()
+  const cookieStore = await cookies()
   const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY } = getPublicEnv()
   const supabase = createServerClient(
     NEXT_PUBLIC_SUPABASE_URL,
