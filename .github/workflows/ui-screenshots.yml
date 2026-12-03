@@ -22,15 +22,19 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            // App pages/components, styles, hooks, public images, the docs Pages site, and Tailwind/PostCSS theme configs. API routes and tests are ignored.
-            const UI = /^(app\/.+\.(tsx|jsx|css)|components\/.+\.(tsx|jsx|css)|styles\/.+\.css|hooks\/.+\.(tsx|jsx)|public\/.+\.(png|jpe?g|gif|webp|svg|ico)|docs\/.+\.(html|css|js|png|jpe?g|gif|webp|svg)|(tailwind|postcss)\.config\.[cm]?[jt]s)$/;
+            // App pages/components, styles, hooks, public images, the docs Pages site, and Tailwind theme config. API routes and tests are ignored.
+            const UI = /^(app\/.+\.(tsx|jsx|css)|components\/.+\.(tsx|jsx|css)|styles\/.+\.css|hooks\/.+\.(tsx|jsx)|public\/.+\.(png|jpe?g|gif|webp|svg|ico)|docs\/.+\.(html|css|js|png|jpe?g|gif|webp|svg)|tailwind\.config\.(js|ts|mjs|cjs))$/;
             const IGNORE = /(^|\/)(__tests__|tests?|e2e)\/|\.(test|spec)\.[jt]sx?$|^app\/api\//;
             const LABEL = 'no-screenshots';
             const pr = context.payload.pull_request;
             const { owner, repo } = context.repo;
             if (pr.labels.some((l) => l.name === LABEL)) return core.notice(`Label "${LABEL}" present: screenshot check skipped.`);
             const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
-            const ui = files.map((f) => f.filename).filter((f) => UI.test(f) && !IGNORE.test(f));
+            const isUi = (p) => typeof p === 'string' && UI.test(p) && !IGNORE.test(p);
+            // A rename counts if either side was UI, so moving a UI file out of a watched path is still a UI change.
+            const ui = files
+              .map((f) => (isUi(f.filename) ? f.filename : isUi(f.previous_filename) ? f.previous_filename : null))
+              .filter(Boolean);
             if (!ui.length) return core.info('No UI files changed.');
 
             // GitHub-hosted image: PR uploads, or a raw/blob image path in this repo.
@@ -51,31 +55,69 @@ jobs:
             const kind = (s) => (String(s).match(/\b(before|after)\b/i) || [])[1]?.toLowerCase();
             const both = (s) => ['before', 'after'].filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(s));
             const IMG = /!\[([^\]]*)\]\(\s*<?([^)\s>]*)|<img\b([^>]*)>/gi;
-            // HTML comments, fenced code blocks, and inline code are not evidence. An unclosed fence drops the rest of the body.
-            const lines = [];
-            let fence;
-            for (const line of (pr.body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
-              const f = line.match(/^ {0,3}(`{3,}|~{3,})/);
-              if (fence) {
-                if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = undefined;
-                continue;
+            // Code is documentation, not a screenshot: drop comments, fenced blocks and inline code spans.
+            const visible = (body) => {
+              const out = [];
+              let fence;
+              for (const line of String(body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+                const m = line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
+                if (fence) {
+                  if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = undefined;
+                  continue;
+                }
+                if (m) { fence = { ch: m[1][0], len: m[1].length }; continue; }
+                out.push(line.replace(/(`+)([^`\n]*?)\1/g, ''));
               }
-              if (f) {
-                fence = f[1];
-                continue;
-              }
-              lines.push(line.replace(/`[^`\n]*`/g, ''));
-            }
+              return out;
+            };
             const found = new Set();
             let label;
-            let header;
-            for (const line of lines) {
-              const row = /\|/.test(line);
-              if (!row) header = undefined;
+            // Markdown table cells, with or without the optional outer pipes.
+            const cells = (line) => {
+              const spans = [];
+              let start = 0;
+              for (let i = 0; i < line.length; i++) {
+                if (line[i] === '\\') { i++; continue; }
+                if (line[i] === '|') { spans.push([start, i]); start = i + 1; }
+              }
+              spans.push([start, line.length]);
+              if (spans.length > 1 && !line.slice(spans[0][0], spans[0][1]).trim()) spans.shift();
+              if (spans.length > 1 && !line.slice(spans[spans.length - 1][0], spans[spans.length - 1][1]).trim()) spans.pop();
+              return spans;
+            };
+            const separator = (line) => {
+              if (!line.includes('|')) return false;
+              const cs = cells(line);
+              return cs.length > 0 && cs.every(([a, b]) => /^:?-+:?$/.test(line.slice(a, b).trim()));
+            };
+            const lines = visible(pr.body);
+            // Reference-style images: ![alt][id] resolves through a `[id]: url` definition line.
+            const refs = new Map();
+            const defs = new Set();
+            lines.forEach((line, i) => {
+              const m = line.match(/^[ \t]*\[([^\]]+)\]:\s*(?:<([^>]*)>|(\S+))/);
+              if (!m) return;
+              refs.set(m[1].trim().toLowerCase(), m[2] ?? m[3]);
+              defs.add(i);
+            });
+            const withRefs = (line) =>
+              line.replace(/!\[([^\]]*)\](?:\[([^\]]*)\])?(?!\()/g, (img, alt, id) => {
+                const url = refs.get(((id || alt) || '').trim().toLowerCase());
+                return url ? `![${alt}](${url})` : img;
+              });
+            // Header cells for every line of every table, so an image row can be matched to its column header.
+            const headers = new Map();
+            for (let i = 1; i < lines.length; i++) {
+              if (!separator(lines[i]) || !lines[i - 1].includes('|')) continue;
+              const head = cells(lines[i - 1]).map(([a, b]) => lines[i - 1].slice(a, b).trim());
+              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && lines[j].trim())); j++) headers.set(j, head);
+            }
+            for (let i = 0; i < lines.length; i++) {
+              const line = withRefs(lines[i]);
+              const head = headers.get(i);
               const imgs = [...line.matchAll(IMG)];
               if (!imgs.length) {
-                if (row && !header && !/^[\s|:-]+$/.test(line)) header = line.split('|');
-                else if (!row && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(line)) label = kind(line);
+                if (!head && !defs.has(i) && !/^[\s|:-]+$/.test(line) && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(line)) label = kind(line);
                 continue;
               }
               for (const m of imgs) {
@@ -84,7 +126,10 @@ jobs:
                 const alt = m[3] === undefined ? m[1] : attr('alt') || '';
                 if (!hosted(url)) continue;
                 let ks = both(alt);
-                if (!ks.length && row && header) ks = both(header[line.slice(0, m.index).split('|').length - 1] || '');
+                if (!ks.length && head) {
+                  const col = cells(line).findIndex(([a, b]) => m.index >= a && m.index < b);
+                  ks = both(head[col] || '');
+                }
                 if (!ks.length && label) ks = [label];
                 ks.forEach((k) => found.add(k));
               }
