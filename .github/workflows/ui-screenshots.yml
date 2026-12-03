@@ -22,8 +22,8 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            // App pages/components, styles, hooks, public images, and the docs Pages site. API routes and tests are ignored.
-            const UI = /^(app\/.+\.(tsx|jsx|css)|components\/.+\.(tsx|jsx|css)|styles\/.+\.css|hooks\/.+\.(tsx|jsx)|public\/.+\.(png|jpe?g|gif|webp|svg|ico)|docs\/.+\.(html|css|js|png|jpe?g|gif|webp|svg))$/;
+            // App pages/components, styles, hooks, public images, the docs Pages site, and Tailwind/PostCSS theme configs. API routes and tests are ignored.
+            const UI = /^(app\/.+\.(tsx|jsx|css)|components\/.+\.(tsx|jsx|css)|styles\/.+\.css|hooks\/.+\.(tsx|jsx)|public\/.+\.(png|jpe?g|gif|webp|svg|ico)|docs\/.+\.(html|css|js|png|jpe?g|gif|webp|svg)|(tailwind|postcss)\.config\.[cm]?[jt]s)$/;
             const IGNORE = /(^|\/)(__tests__|tests?|e2e)\/|\.(test|spec)\.[jt]sx?$|^app\/api\//;
             const LABEL = 'no-screenshots';
             const pr = context.payload.pull_request;
@@ -51,11 +51,26 @@ jobs:
             const kind = (s) => (String(s).match(/\b(before|after)\b/i) || [])[1]?.toLowerCase();
             const both = (s) => ['before', 'after'].filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(s));
             const IMG = /!\[([^\]]*)\]\(\s*<?([^)\s>]*)|<img\b([^>]*)>/gi;
+            // HTML comments, fenced code blocks, and inline code are not evidence. An unclosed fence drops the rest of the body.
+            const lines = [];
+            let fence;
+            for (const line of (pr.body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
+              const f = line.match(/^ {0,3}(`{3,}|~{3,})/);
+              if (fence) {
+                if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = undefined;
+                continue;
+              }
+              if (f) {
+                fence = f[1];
+                continue;
+              }
+              lines.push(line.replace(/`[^`\n]*`/g, ''));
+            }
             const found = new Set();
             let label;
             let header;
-            for (const line of (pr.body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
-              const row = /^\s*\|/.test(line);
+            for (const line of lines) {
+              const row = /\|/.test(line);
               if (!row) header = undefined;
               const imgs = [...line.matchAll(IMG)];
               if (!imgs.length) {
