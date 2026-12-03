@@ -55,20 +55,33 @@ jobs:
             const kind = (s) => (String(s).match(/\b(before|after)\b/i) || [])[1]?.toLowerCase();
             const both = (s) => ['before', 'after'].filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(s));
             const IMG = /!\[([^\]]*)\]\(\s*<?([^)\s>]*)|<img\b([^>]*)>/gi;
-            // Code is documentation, not a screenshot: drop comments, fenced blocks and inline code spans.
+            // Code is documentation, not a screenshot: drop comments, fenced blocks, indented blocks and inline code spans.
             const visible = (body) => {
               const out = [];
               let fence;
+              let indented = false;
+              let blank = true;
               for (const line of String(body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
                 const m = line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
                 if (fence) {
                   if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = undefined;
                   continue;
                 }
-                if (m) { fence = { ch: m[1][0], len: m[1].length }; continue; }
+                if (m) { fence = { ch: m[1][0], len: m[1].length }; blank = false; continue; }
+                // Four spaces or a tab after a blank line is a code block; the same indent under a list item is content.
+                const code = /^(?: {4}|\t)/.test(line);
+                if (indented) {
+                  if (!line.trim() || code) continue;
+                  indented = false;
+                } else if (code && blank) {
+                  indented = true;
+                  continue;
+                }
                 out.push(line.replace(/(`+)([^`\n]*?)\1/g, ''));
+                blank = !line.trim();
               }
-              return out;
+              // An <img> tag wrapped over several lines is still one element: collapse its inner newlines.
+              return out.join('\n').replace(/<img\b[^>]*>/gi, (t) => t.replace(/\s*\n\s*/g, ' ')).split('\n');
             };
             const found = new Set();
             let label;
