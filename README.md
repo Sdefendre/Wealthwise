@@ -104,7 +104,7 @@ These are the scripts in `package.json`. Run them with Bun or npm.
 | Production build | `bun run build` | `next build` |
 | Production server | `bun run start` | `next start` |
 | Lint | `bun run lint` | `next lint` |
-| Tests | `bun run test` | `vitest`. Watch mode by default; add `-- run` for a single pass |
+| Tests | `bun run test` | `vitest` in watch mode. Use `bun run test run` for a single pass |
 | Migrations | `bun run migrate` | Applies the Drizzle migrations in `drizzle/migrations`. Reads `DATABASE_URL` from `.env.local` if present, otherwise from the environment |
 
 `npm run dev`, `npm run build`, `npm run start`, `npm run lint`, `npm run test`, and `npm run migrate` call the same commands.
