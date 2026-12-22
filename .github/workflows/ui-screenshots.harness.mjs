@@ -326,6 +326,11 @@ await expectPass(
   B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})`),
 );
 
+await expectPass(
+  'trailing inline code keeps an apparent definition in paragraph text',
+  B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})"\`extra\``),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
