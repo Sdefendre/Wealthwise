@@ -312,6 +312,20 @@ await expectNoUi('the no-screenshots label still skips the check', {
   labels: ['no-screenshots'],
 });
 
+await expectFail(
+  'a dedented fence after an indented example hides image examples',
+  B('    example', '', '~~~md', `![Before](${BEFORE})`, `![After](${AFTER})`, '~~~'),
+);
+await expectPass(
+  'a heading separates tables even when it contains a pipe',
+  B('Name | Value', '--- | ---', 'a | b', '# Screenshots | comparison',
+    'Before | After', '--- | ---', `![x](${BEFORE}) | ![y](${AFTER})`),
+);
+await expectPass(
+  'a malformed definition title leaves its images visible',
+  B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})`),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {

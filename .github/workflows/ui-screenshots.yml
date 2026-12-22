@@ -131,7 +131,7 @@ jobs:
               for (const line of String(body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
                 const ind = width(line);
                 // A fence may be indented up to three spaces past the list content column; four is indented code.
-                const m = !code && ind < listCol() + 4 ? line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/) : null;
+                const m = ind < listCol() + 4 ? line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/) : null;
                 if (fence) {
                   if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = undefined;
                   out.push('');
@@ -200,7 +200,7 @@ jobs:
             const refs = new Map();
             const defs = new Set();
             const DEF = /^[ \t]*(?:>[ \t]*)*\[([^\]]+)\]:[ \t]*(.*)$/;
-            const DEST = /^(?:<([^>]*)>|(\S+))(?:[ \t]+["'(].*)?$/;
+            const DEST = /^(?:<([^>]*)>|(\S+))(?:[ \t]+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?$/;
             let blockStart = true;
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
@@ -219,6 +219,7 @@ jobs:
                   const key = refKey(m[1]);
                   if (!refs.has(key)) refs.set(key, d[1] ?? d[2]);
                 }
+                if (!d) { blockStart = false; continue; }
                 defs.add(at);
                 blockStart = true;
                 continue;
@@ -235,11 +236,12 @@ jobs:
               });
             // Header cells for every line of every table, so an image row can be matched to its column header.
             const headers = new Map();
+            const interruptsTable = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|```|~~~)/;
             for (let i = 1; i < lines.length; i++) {
               // Only the first delimiter row starts a table; a delimiter-like body row does not replace its headers.
               if (headers.has(i - 1) || !separator(lines[i]) || !lines[i - 1].includes('|')) continue;
               const head = cells(lines[i - 1]).map(([a, b]) => lines[i - 1].slice(a, b).trim());
-              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && lines[j].trim())); j++) headers.set(j, head);
+              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsTable.test(lines[j]))); j++) headers.set(j, head);
             }
             for (let i = 0; i < lines.length; i++) {
               // A definition renders as nothing, so image markdown inside its quoted title is not a screenshot.
