@@ -331,6 +331,20 @@ await expectPass(
   B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})"\`extra\``),
 );
 
+await expectPass(
+  'reference titles may span lines, including after a separate destination',
+  B('![Before][b]', '![After][a]', '', `[b]: ${BEFORE} "Before`, 'screenshot"',
+    '[a]:', AFTER, '(After', 'screenshot)'),
+);
+await expectPass(
+  'literal backticks in reference labels survive inline processing',
+  B('![Before][b`x`]', '![After][a`x`]', '', '[b`x`]: ' + BEFORE, '[a`x`]: ' + AFTER),
+);
+await expectFail(
+  'multiline definition titles do not contribute images',
+  B('[unused]: https://example.com', '"caption', `![Before](${BEFORE}) ![After](${AFTER})"`),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
