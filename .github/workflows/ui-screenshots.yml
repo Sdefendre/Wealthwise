@@ -98,11 +98,15 @@ jobs:
               const table = tables.at(-1);
               if (table && tag === 'tr') table.column = -1;
               if (table && (tag === 'th' || tag === 'td')) {
+                table.inHeader = tag === 'th' && !slash;
                 if (!slash) table.column++;
                 else if (tag === 'th') table.headers[table.column] = labels(text);
                 text = '';
               }
-              if (/^(?:p|br|div|li|h[1-6]|hr|blockquote|tr)$/.test(tag)) flush();
+              if (/^(?:p|br|div|li|h[1-6]|hr|blockquote|tr)$/.test(tag)) {
+                if (table?.inHeader) text += ' ';
+                else flush();
+              }
               if (tag !== 'img' || slash) continue;
               const attrs = new Map();
               for (const [, key, value] of token.matchAll(/\s([\w:-]+)="([^"]*)"/g)) {

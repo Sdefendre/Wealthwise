@@ -428,6 +428,11 @@ await expectPass(
   "![Before](https://github.com/Sdefendre/Wealthwise/blob/main/docs/image.png?raw=true) ![After](https://raw.githubusercontent.com/Sdefendre/Wealthwise/main/docs/other.png)",
 );
 
+await expectPass(
+  'table headers retain labels across line breaks',
+  "Before<br>Desktop | After<br>Desktop\n--- | ---\n![x](https://github.com/user-attachments/assets/aaaa1111) | ![y](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
