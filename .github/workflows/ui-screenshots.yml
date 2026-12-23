@@ -94,10 +94,22 @@ jobs:
             const attr = (tag, name) => attrs(tag).get(name);
             // Inline code is documentation: drop each complete span, matching a run of N backticks with the
             // next run of exactly N. A span becomes a space, so removing one cannot fuse neighbouring text.
-            const stripCodeSpans = (line) => {
+            const imageRef = /!\[([^\]]*)\](?:\[([^\]]*)\]|(?!\())/y;
+            const scanInline = (line) => {
               let out = '';
               let i = 0;
               while (i < line.length) {
+                // Only expand a reference if its opener is outside an already matched code span.
+                if (line[i] === '!' && !escapedAt(line, i)) {
+                  imageRef.lastIndex = i;
+                  const match = imageRef.exec(line);
+                  const url = match && refs.get(refKey(match[2] || match[1]));
+                  if (url) {
+                    out += `![${match[1]}](${url})`;
+                    i += match[0].length;
+                    continue;
+                  }
+                }
                 if (line[i] !== '`' || escapedAt(line, i)) { out += line[i]; i += 1; continue; }
                 let n = 0;
                 while (line[i + n] === '`') n += 1;
@@ -204,10 +216,10 @@ jobs:
             // A title can start beside the destination or on its own line. Stop at
             // a blank line or the first unescaped closer, without swallowing prose.
             const interruptsBlock = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]|1[.)][ \t]|```|~~~|(?:[-*_][ \t]*){3,}$)/;
-            const titleEnd = (start, text) => {
+            const titleEnd = (start, text, continuation) => {
               const close = { '"': '"', "'": "'", '(': ')' }[text[0]];
               if (!close) return -1;
-              for (let i = start; text.trim(); text = blocks[++i] || '') {
+              for (let i = start; text.trim(); text = continuation(++i)) {
                 if (i > start && interruptsBlock.test(text)) return -1;
                 for (let j = i === start ? 1 : 0; j < text.length; j++) {
                   if (text[j] === '\\') { j++; continue; }
@@ -223,11 +235,21 @@ jobs:
               if (!line.trim()) { blockStart = true; continue; }
               const m = line.match(DEF);
               if (m && blockStart) {
+                const depth = (line.slice(0, line.indexOf('[')).match(/>/g) || []).length;
+                const continuation = (index) => {
+                  let content = blocks[index] || '';
+                  for (let level = 0; level < depth; level++) {
+                    const marker = content.match(/^ {0,3}>[ \t]?/);
+                    if (!marker) break;
+                    content = content.slice(marker[0].length);
+                  }
+                  return content;
+                };
                 const destLine = m[2].trim() ? i : i + 1;
-                const d = (destLine === i ? m[2] : blocks[destLine] || '').trim().match(DEST);
+                const d = (destLine === i ? m[2] : continuation(destLine)).trim().match(DEST);
                 if (!d) { blockStart = false; continue; }
-                const end = d[3] ? titleEnd(destLine, d[3])
-                  : titleEnd(destLine + 1, (blocks[destLine + 1] || '').trimStart());
+                const end = d[3] ? titleEnd(destLine, d[3], continuation)
+                  : titleEnd(destLine + 1, continuation(destLine + 1).trimStart(), continuation);
                 if (d[3] && end < 0) { blockStart = false; continue; }
                 const key = refKey(m[1]);
                 if (!refs.has(key)) refs.set(key, d[1] ?? d[2]);
@@ -241,14 +263,8 @@ jobs:
               // new block; ordinary paragraph text does not.
               blockStart = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|`{3,}|~{3,}|<|=+[ \t]*$|-{3,}[ \t]*$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/.test(line);
             }
-            const withRefs = (line) =>
-              line.replace(/!\[([^\]]*)\](?:\[([^\]]*)\]|(?!\())/g, (img, alt, id, off) => {
-                if (escapedAt(line, off)) return img;
-                const url = refs.get(refKey(id || alt));
-                return url ? `![${alt}](${url})` : img;
-              });
             // An <img> tag wrapped over several lines is still one element: collapse its inner newlines.
-            const lines = blocks.map((line, i) => defs.has(i) ? '' : stripCodeSpans(withRefs(line)))
+            const lines = blocks.map((line, i) => defs.has(i) ? '' : scanInline(line))
               .join('\n').replace(/<img\b[^>]*>/gi, (t) => t.replace(/\s*\n\s*/g, ' ')).split('\n');
             // Header cells for every line of every table, so an image row can be matched to its column header.
             const headers = new Map();

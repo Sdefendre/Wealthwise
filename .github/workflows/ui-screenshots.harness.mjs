@@ -358,6 +358,16 @@ await expectPass(
   B('Before | After', '--- | ---', `    # ![x](${BEFORE}) | ![y](${AFTER})`),
 );
 
+await expectPass(
+  'quoted definitions keep multiline titles in their container',
+  B('![Before][b]', '![After][a]', '', '> [b]: ' + BEFORE + ' "caption',
+    '> continued"', '> [a]:', '> ' + AFTER + ' "caption', '> continued"'),
+);
+await expectFail(
+  'an image label cannot consume the closing delimiter of inline code',
+  B('`![Before][b`]', '`![After][a`]', '', '[b`]: ' + BEFORE, '[a`]: ' + AFTER),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
