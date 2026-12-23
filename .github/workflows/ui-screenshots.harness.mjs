@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the github-script body from ui-screenshots.yml against stubbed core/github/context.
-// No dependencies: `node .github/workflows/ui-screenshots-parser-test.mjs`.
+// No dependencies: `node .github/workflows/ui-screenshots.harness.mjs`.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -176,6 +176,11 @@ await expectFail(
   B('Examples:', '', `\t![Before](${BEFORE})`, `\t![After](${AFTER})`),
 );
 
+await expectPass(
+  'a paragraph in the parent item restores the parent content column',
+  B('- Before', '  - Details', '  Parent paragraph', '', `    ![Before](${BEFORE})`, '- After', '  - Details', '  Parent paragraph', '', `    ![After](${AFTER})`),
+);
+
 await expectFail(
   'a four-space-indented list line is still a code block',
   B(`    - ![Before](${BEFORE})`, `    - ![After](${AFTER})`),
@@ -209,6 +214,16 @@ await expectPass(
 );
 
 await expectPass(
+  'parenthesized text after a full reference image still resolves the label',
+  B(`![Before][b](original)`, '', `![After][a](original)`, '', `[b]: ${BEFORE}`, `[a]: ${AFTER}`),
+);
+
+await expectFail(
+  'image markdown inside a definition title is not a screenshot',
+  B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})"`),
+);
+
+await expectPass(
   'the first definition of a label wins',
   B('![Before][b]', '', '![After][b]', '', `[b]: ${BEFORE}`, '[b]: https://example.com/bad.png'),
 );
@@ -231,8 +246,33 @@ await expectPass(
 );
 
 await expectPass(
+  'a delimiter-like body row does not replace table headers',
+  B('| Before | After |', '| --- | --- |', '| --- | --- |', `| ![x](${BEFORE}) | ![y](${AFTER}) |`),
+);
+
+await expectPass(
   'tables without outer pipes match their column headers',
   B('Before | After', '--- | ---', `![x](${BEFORE}) | ![y](${AFTER})`),
+);
+
+await expectPass(
+  'a four-space indented fence is a code block, not a fence',
+  B('Examples:', '', '    ```', '', `![Before](${BEFORE})`, '', `![After](${AFTER})`),
+);
+
+await expectPass(
+  'a fence whose info string contains a backtick does not open',
+  B('```example`', '', `![Before](${BEFORE})`, '', `![After](${AFTER})`),
+);
+
+await expectFail(
+  'a double-backtick code span keeps image markdown hidden',
+  B('``![Before](' + BEFORE + ') ` tick``', '', '``![After](' + AFTER + ') ` tick``'),
+);
+
+await expectFail(
+  'removing an inline code span cannot fuse text into an image',
+  B('!`code`[Before](' + BEFORE + ')', '', '!`code`[After](' + AFTER + ')'),
 );
 
 await expectFail(
@@ -271,6 +311,75 @@ await expectNoUi('the no-screenshots label still skips the check', {
   files: uiFiles(),
   labels: ['no-screenshots'],
 });
+
+await expectFail(
+  'a dedented fence after an indented example hides image examples',
+  B('    example', '', '~~~md', `![Before](${BEFORE})`, `![After](${AFTER})`, '~~~'),
+);
+await expectPass(
+  'a heading separates tables even when it contains a pipe',
+  B('Name | Value', '--- | ---', 'a | b', '# Screenshots | comparison',
+    'Before | After', '--- | ---', `![x](${BEFORE}) | ![y](${AFTER})`),
+);
+await expectPass(
+  'a malformed definition title leaves its images visible',
+  B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})`),
+);
+
+await expectPass(
+  'trailing inline code keeps an apparent definition in paragraph text',
+  B(`[unused]: https://example.com "![Before](${BEFORE}) ![After](${AFTER})"\`extra\``),
+);
+
+await expectPass(
+  'reference titles may span lines, including after a separate destination',
+  B('![Before][b]', '![After][a]', '', `[b]: ${BEFORE} "Before`, 'screenshot"',
+    '[a]:', AFTER, '(After', 'screenshot)'),
+);
+await expectPass(
+  'literal backticks in reference labels survive inline processing',
+  B('![Before][b`x`]', '![After][a`x`]', '', '[b`x`]: ' + BEFORE, '[a`x`]: ' + AFTER),
+);
+await expectFail(
+  'multiline definition titles do not contribute images',
+  B('[unused]: https://example.com', '"caption', `![Before](${BEFORE}) ![After](${AFTER})"`),
+);
+
+await expectPass(
+  'a heading interrupts an apparent multiline title',
+  B('[unused]: https://example.com "caption', '# Screenshots', `![Before](${BEFORE}) ![After](${AFTER})"`),
+);
+await expectFail(
+  'an escaped backtick is separate from the opening delimiter',
+  B('\\``![Before](' + BEFORE + ') ![After](' + AFTER + ')`'),
+);
+await expectPass(
+  'an indented table cell may start with a literal hash',
+  B('Before | After', '--- | ---', `    # ![x](${BEFORE}) | ![y](${AFTER})`),
+);
+
+await expectPass(
+  'quoted definitions keep multiline titles in their container',
+  B('![Before][b]', '![After][a]', '', '> [b]: ' + BEFORE + ' "caption',
+    '> continued"', '> [a]:', '> ' + AFTER + ' "caption', '> continued"'),
+);
+await expectFail(
+  'an image label cannot consume the closing delimiter of inline code',
+  B('`![Before][b`]', '`![After][a`]', '', '[b`]: ' + BEFORE, '[a`]: ' + AFTER),
+);
+
+await expectPass(
+  'inline code before a dash does not interrupt a table',
+  B('Before | After', '--- | ---', '`old` - ![x](' + BEFORE + ') | ![y](' + AFTER + ')'),
+);
+await expectFail(
+  'indented examples after a closing fence remain code',
+  B('~~~', 'example', '~~~', '    ~~~', `    ![Before](${BEFORE})`, `    ![After](${AFTER})`),
+);
+await expectFail(
+  'attribute text cannot supply reference definitions',
+  B('![Before][b]', '![After][a]', '', '<img title="', '[b]: ' + BEFORE, '[a]: ' + AFTER, '">'),
+);
 
 // --- summary ------------------------------------------------------------------------
 

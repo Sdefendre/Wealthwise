@@ -92,6 +92,42 @@ jobs:
               return out;
             };
             const attr = (tag, name) => attrs(tag).get(name);
+            // Inline code is documentation: drop each complete span, matching a run of N backticks with the
+            // next run of exactly N. A span becomes a space, so removing one cannot fuse neighbouring text.
+            const imageRef = /!\[([^\]]*)\](?:\[([^\]]*)\]|(?!\())/y;
+            const scanInline = (line) => {
+              let out = '';
+              let i = 0;
+              while (i < line.length) {
+                // Only expand a reference if its opener is outside an already matched code span.
+                if (line[i] === '!' && !escapedAt(line, i)) {
+                  imageRef.lastIndex = i;
+                  const match = imageRef.exec(line);
+                  const url = match && refs.get(refKey(match[2] || match[1]));
+                  if (url) {
+                    out += `![${match[1]}](${url})`;
+                    i += match[0].length;
+                    continue;
+                  }
+                }
+                if (line[i] !== '`' || escapedAt(line, i)) { out += line[i]; i += 1; continue; }
+                let n = 0;
+                while (line[i + n] === '`') n += 1;
+                let j = i + n;
+                let close = -1;
+                while (j < line.length) {
+                  if (line[j] !== '`') { j += 1; continue; }
+                  let k = 0;
+                  while (line[j + k] === '`') k += 1;
+                  if (k === n) { close = j; break; }
+                  j += k;
+                }
+                if (close < 0) { out += line.slice(i, i + n); i += n; continue; }
+                out += ' ';
+                i = close + n;
+              }
+              return out;
+            };
             // Code is documentation, not a screenshot: drop comments, fenced blocks, indented blocks and inline code spans.
             // Indentation is measured from the current list item's content column, so list content stays content.
             const visible = (body) => {
@@ -100,28 +136,40 @@ jobs:
               let code = false;
               let blank = true;
               let pendingDef = false;
-              let listCol = 0;
+              // Content columns of the open list items, outermost first, so leaving a nested item restores its parent.
+              const listCols = [];
+              const listCol = () => (listCols.length ? listCols[listCols.length - 1] : 0);
               const width = (s) => [...s.match(/^[ \t]*/)[0]].reduce((n, c) => n + (c === '\t' ? 4 : 1), 0);
-              const inlineCode = /(`+)([^`\n]*?)\1/g;
               for (const line of String(body || '').replace(/<!--[\s\S]*?-->/g, '').split(/\r?\n/)) {
-                const m = line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/);
+                const ind = width(line);
+                // A fence may be indented up to three spaces past the list content column; four is indented code.
+                const m = ind < listCol() + 4 ? line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/) : null;
                 if (fence) {
-                  if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = undefined;
+                  if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) {
+                    fence = undefined;
+                    blank = true;
+                    pendingDef = false;
+                  }
                   out.push('');
                   continue;
                 }
-                if (m) { fence = { ch: m[1][0], len: m[1].length }; out.push(''); blank = false; continue; }
+                // A backtick fence's info string cannot contain a backtick, so that line is ordinary text.
+                if (m && !(m[1][0] === '`' && m[2].includes('`'))) {
+                  fence = { ch: m[1][0], len: m[1].length };
+                  out.push('');
+                  blank = false;
+                  continue;
+                }
                 if (!line.trim()) { pendingDef = false; out.push(''); blank = !code; continue; }
                 if (pendingDef) {
                   pendingDef = false;
                   blank = false;
-                  out.push(line.replace(inlineCode, ''));
+                  out.push(line);
                   continue;
                 }
-                const ind = width(line);
                 // Judge code indentation against the list context that already exists: four spaces past the
                 // current list content column, or four spaces at top level, is still a code block.
-                const codeLine = ind >= listCol + 4;
+                const codeLine = ind >= listCol() + 4;
                 if (code) {
                   if (codeLine) continue;
                   code = false;
@@ -130,15 +178,14 @@ jobs:
                   continue;
                 }
                 const item = line.match(/^[ \t]*(?:[-*+]|\d{1,9}[.)])([ \t]+|$)/);
-                if (item) listCol = ind + item[0].trimStart().length;
-                else if (ind < listCol) listCol = 0;
+                while (listCols.length && ind < listCol()) listCols.pop();
+                if (item) listCols.push(ind + item[0].trimStart().length);
                 // `[id]:` may put its destination on the next line, and that line is content, not indented code.
                 if (/^[ \t]*(?:>[ \t]*)*\[[^\]]+\]:[ \t]*$/.test(line)) pendingDef = true;
                 blank = false;
-                out.push(line.replace(inlineCode, ''));
+                out.push(line);
               }
-              // An <img> tag wrapped over several lines is still one element: collapse its inner newlines.
-              return out.join('\n').replace(/<img\b[^>]*>/gi, (t) => t.replace(/\s*\n\s*/g, ' ')).split('\n');
+              return out;
             };
             const found = new Set();
             let label;
@@ -160,7 +207,10 @@ jobs:
               const cs = cells(line);
               return cs.length > 0 && cs.every(([a, b]) => /^:?-+:?$/.test(line.slice(a, b).trim()));
             };
-            const lines = visible(pr.body);
+            // Parse definitions at block level before inline code can change their syntax.
+            // Join wrapped image tags before looking for block-level definitions.
+            const blocks = visible(pr.body).join('\n')
+              .replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s*\n\s*/g, ' ')).split('\n');
             // Reference-style images: ![alt][id] resolves through a `[id]: url` definition line.
             // A definition counts only at a block boundary, a destination may sit on the next line,
             // labels match case-insensitively with whitespace collapsed, and the first definition wins.
@@ -168,26 +218,50 @@ jobs:
             const refs = new Map();
             const defs = new Set();
             const DEF = /^[ \t]*(?:>[ \t]*)*\[([^\]]+)\]:[ \t]*(.*)$/;
-            const DEST = /^(?:<([^>]*)>|(\S+))(?:[ \t]+["'(].*)?$/;
+            const DEST = /^(?:<([^>]*)>|([^<>\s]+))(?:[ \t]+(.*))?$/;
+            // A title can start beside the destination or on its own line. Stop at
+            // a blank line or the first unescaped closer, without swallowing prose.
+            const interruptsBlock = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]|1[.)][ \t]|```|~~~|(?:[-*_][ \t]*){3,}$)/;
+            const titleEnd = (start, text, continuation) => {
+              const close = { '"': '"', "'": "'", '(': ')' }[text[0]];
+              if (!close) return -1;
+              for (let i = start; text.trim(); text = continuation(++i)) {
+                if (i > start && interruptsBlock.test(text)) return -1;
+                for (let j = i === start ? 1 : 0; j < text.length; j++) {
+                  if (text[j] === '\\') { j++; continue; }
+                  if (text[j] === close) return text.slice(j + 1).trim() ? -1 : i;
+                  if (close === ')' && text[j] === '(') return -1;
+                }
+              }
+              return -1;
+            };
             let blockStart = true;
-            for (let i = 0; i < lines.length; i++) {
-              const line = lines[i];
+            for (let i = 0; i < blocks.length; i++) {
+              const line = blocks[i];
               if (!line.trim()) { blockStart = true; continue; }
               const m = line.match(DEF);
               if (m && blockStart) {
-                const at = i;
-                const rest = m[2].trim();
-                let d = rest ? rest.match(DEST) : null;
-                if (rest && !d) { blockStart = false; continue; }
-                if (!d) {
-                  d = (lines[i + 1] || '').trim().match(DEST);
-                  if (d) { defs.add(i + 1); i += 1; }
-                }
-                if (d) {
-                  const key = refKey(m[1]);
-                  if (!refs.has(key)) refs.set(key, d[1] ?? d[2]);
-                }
-                defs.add(at);
+                const depth = (line.slice(0, line.indexOf('[')).match(/>/g) || []).length;
+                const continuation = (index) => {
+                  let content = blocks[index] || '';
+                  for (let level = 0; level < depth; level++) {
+                    const marker = content.match(/^ {0,3}>[ \t]?/);
+                    if (!marker) break;
+                    content = content.slice(marker[0].length);
+                  }
+                  return content;
+                };
+                const destLine = m[2].trim() ? i : i + 1;
+                const d = (destLine === i ? m[2] : continuation(destLine)).trim().match(DEST);
+                if (!d) { blockStart = false; continue; }
+                const end = d[3] ? titleEnd(destLine, d[3], continuation)
+                  : titleEnd(destLine + 1, continuation(destLine + 1).trimStart(), continuation);
+                if (d[3] && end < 0) { blockStart = false; continue; }
+                const key = refKey(m[1]);
+                if (!refs.has(key)) refs.set(key, d[1] ?? d[2]);
+                const last = Math.max(destLine, end);
+                for (let j = i; j <= last; j++) defs.add(j);
+                i = last;
                 blockStart = true;
                 continue;
               }
@@ -195,25 +269,21 @@ jobs:
               // new block; ordinary paragraph text does not.
               blockStart = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|`{3,}|~{3,}|<|=+[ \t]*$|-{3,}[ \t]*$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/.test(line);
             }
-            const withRefs = (line) =>
-              line.replace(/!\[([^\]]*)\](?:\[([^\]]*)\])?(?!\()/g, (img, alt, id, off) => {
-                if (escapedAt(line, off)) return img;
-                const url = refs.get(refKey(id || alt));
-                return url ? `![${alt}](${url})` : img;
-              });
+            const lines = blocks.map((line, i) => defs.has(i) ? '' : scanInline(line));
             // Header cells for every line of every table, so an image row can be matched to its column header.
             const headers = new Map();
             for (let i = 1; i < lines.length; i++) {
-              if (!separator(lines[i]) || !lines[i - 1].includes('|')) continue;
+              // Only the first delimiter row starts a table; a delimiter-like body row does not replace its headers.
+              if (headers.has(i - 1) || !separator(lines[i]) || !lines[i - 1].includes('|')) continue;
               const head = cells(lines[i - 1]).map(([a, b]) => lines[i - 1].slice(a, b).trim());
-              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && lines[j].trim())); j++) headers.set(j, head);
+              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsBlock.test(blocks[j]))); j++) headers.set(j, head);
             }
             for (let i = 0; i < lines.length; i++) {
-              const line = withRefs(lines[i]);
+              const line = lines[i];
               const head = headers.get(i);
               const imgs = [...line.matchAll(IMG)];
               if (!imgs.length) {
-                if (!head && !defs.has(i) && !/^[\s|:-]+$/.test(line) && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(line)) label = kind(line);
+                if (!head && !/^[\s|:-]+$/.test(line) && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(line)) label = kind(line);
                 continue;
               }
               for (const m of imgs) {
@@ -247,4 +317,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Parser tests
-        run: node .github/workflows/ui-screenshots-parser-test.mjs
+        run: node .github/workflows/ui-screenshots.harness.mjs
