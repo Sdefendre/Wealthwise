@@ -68,12 +68,15 @@ jobs:
             const found = new Set();
             const labels = text => [...text.toLowerCase().matchAll(/\b(before|after)\b/g)].map(m => m[1]);
             const tables = [];
-            let text = '', label = '', ignored = 0;
+            let text = '', label = '', ignored = 0, lineHasImage = false;
             const flush = () => {
-              if (!tables.length && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(text)) {
-                label = labels(text)[0];
+              if (!lineHasImage && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(text)) {
+                const table = tables.at(-1);
+                if (!table) label = labels(text)[0];
+                else if (table.inCell) table.cellLabel = labels(text)[0];
               }
               text = '';
+              lineHasImage = false;
             };
             const tokens = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:"[^"]*"|'[^']*'|[^'"<>])*>|[^<]+/gi;
             for (const [token] of data.body_html.matchAll(tokens)) {
@@ -98,6 +101,9 @@ jobs:
               const table = tables.at(-1);
               if (table && tag === 'tr') table.column = -1;
               if (table && (tag === 'th' || tag === 'td')) {
+                table.inCell = !slash;
+                table.cellLabel = '';
+                lineHasImage = false;
                 table.inHeader = tag === 'th' && !slash;
                 if (!slash) table.column++;
                 else if (tag === 'th') table.headers[table.column] = labels(text);
@@ -108,17 +114,19 @@ jobs:
                 else flush();
               }
               if (tag !== 'img' || slash) continue;
+              // A caption after this image is not a standalone label for the next line.
+              lineHasImage = true;
               const attrs = new Map();
               for (const [, key, value] of token.matchAll(/\s([\w:-]+)="([^"]*)"/g)) {
                 attrs.set(key, value);
               }
               const src = attrs.get('src');
-              if (!hosted(src)) continue;
+              if (!hosted(src)) { text = ''; continue; }
               let keys = labels(attrs.get('alt') || '');
               if (!keys.length && table) keys = table.headers[table.column] || [];
               if (!keys.length) {
                 const same = text.match(/\b(before|after)\b[\s*_:~-]*$/i);
-                const contextLabel = same ? same[1].toLowerCase() : label;
+                const contextLabel = same ? same[1].toLowerCase() : (table?.cellLabel || label);
                 if (contextLabel) keys = [contextLabel];
               }
               keys.forEach(k => found.add(k));

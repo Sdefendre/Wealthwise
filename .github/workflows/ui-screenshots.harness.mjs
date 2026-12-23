@@ -433,6 +433,27 @@ await expectPass(
   "Before<br>Desktop | After<br>Desktop\n--- | ---\n![x](https://github.com/user-attachments/assets/aaaa1111) | ![y](https://github.com/user-attachments/assets/bbbb2222)",
 );
 
+await expectFail(
+  'a trailing caption cannot label a later image',
+  "![Before](https://github.com/user-attachments/assets/aaaa1111) After\n\n![shot](https://github.com/user-attachments/assets/bbbb2222)",
+  { missing: ['After'] },
+);
+
+await expectPass(
+  'table body labels survive a line break',
+  "One | Two\n--- | ---\nBefore<br>![x](https://github.com/user-attachments/assets/aaaa1111) | After<br>![y](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
+await expectFail(
+  'a label in an adjacent table cell cannot leak',
+  "One | Two\n--- | ---\nBefore<br> | ![x](https://github.com/user-attachments/assets/aaaa1111)\nAfter | ![y](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
+await expectPass(
+  'a fresh label line after an image still applies',
+  "![Before](https://github.com/user-attachments/assets/aaaa1111)\nAfter\n![shot](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
