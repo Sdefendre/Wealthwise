@@ -368,6 +368,19 @@ await expectFail(
   B('`![Before][b`]', '`![After][a`]', '', '[b`]: ' + BEFORE, '[a`]: ' + AFTER),
 );
 
+await expectPass(
+  'inline code before a dash does not interrupt a table',
+  B('Before | After', '--- | ---', '`old` - ![x](' + BEFORE + ') | ![y](' + AFTER + ')'),
+);
+await expectFail(
+  'indented examples after a closing fence remain code',
+  B('~~~', 'example', '~~~', '    ~~~', `    ![Before](${BEFORE})`, `    ![After](${AFTER})`),
+);
+await expectFail(
+  'attribute text cannot supply reference definitions',
+  B('![Before][b]', '![After][a]', '', '<img title="', '[b]: ' + BEFORE, '[a]: ' + AFTER, '">'),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {

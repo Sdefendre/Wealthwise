@@ -145,7 +145,11 @@ jobs:
                 // A fence may be indented up to three spaces past the list content column; four is indented code.
                 const m = ind < listCol() + 4 ? line.match(/^[ \t]*(`{3,}|~{3,})(.*)$/) : null;
                 if (fence) {
-                  if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) fence = undefined;
+                  if (m && m[1][0] === fence.ch && m[1].length >= fence.len && !m[2].trim()) {
+                    fence = undefined;
+                    blank = true;
+                    pendingDef = false;
+                  }
                   out.push('');
                   continue;
                 }
@@ -204,7 +208,9 @@ jobs:
               return cs.length > 0 && cs.every(([a, b]) => /^:?-+:?$/.test(line.slice(a, b).trim()));
             };
             // Parse definitions at block level before inline code can change their syntax.
-            const blocks = visible(pr.body);
+            // Join wrapped image tags before looking for block-level definitions.
+            const blocks = visible(pr.body).join('\n')
+              .replace(/<img\b[^>]*>/gi, (tag) => tag.replace(/\s*\n\s*/g, ' ')).split('\n');
             // Reference-style images: ![alt][id] resolves through a `[id]: url` definition line.
             // A definition counts only at a block boundary, a destination may sit on the next line,
             // labels match case-insensitively with whitespace collapsed, and the first definition wins.
@@ -263,16 +269,14 @@ jobs:
               // new block; ordinary paragraph text does not.
               blockStart = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|`{3,}|~{3,}|<|=+[ \t]*$|-{3,}[ \t]*$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/.test(line);
             }
-            // An <img> tag wrapped over several lines is still one element: collapse its inner newlines.
-            const lines = blocks.map((line, i) => defs.has(i) ? '' : scanInline(line))
-              .join('\n').replace(/<img\b[^>]*>/gi, (t) => t.replace(/\s*\n\s*/g, ' ')).split('\n');
+            const lines = blocks.map((line, i) => defs.has(i) ? '' : scanInline(line));
             // Header cells for every line of every table, so an image row can be matched to its column header.
             const headers = new Map();
             for (let i = 1; i < lines.length; i++) {
               // Only the first delimiter row starts a table; a delimiter-like body row does not replace its headers.
               if (headers.has(i - 1) || !separator(lines[i]) || !lines[i - 1].includes('|')) continue;
               const head = cells(lines[i - 1]).map(([a, b]) => lines[i - 1].slice(a, b).trim());
-              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsBlock.test(lines[j]))); j++) headers.set(j, head);
+              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsBlock.test(blocks[j]))); j++) headers.set(j, head);
             }
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
