@@ -345,6 +345,19 @@ await expectFail(
   B('[unused]: https://example.com', '"caption', `![Before](${BEFORE}) ![After](${AFTER})"`),
 );
 
+await expectPass(
+  'a heading interrupts an apparent multiline title',
+  B('[unused]: https://example.com "caption', '# Screenshots', `![Before](${BEFORE}) ![After](${AFTER})"`),
+);
+await expectFail(
+  'an escaped backtick is separate from the opening delimiter',
+  B('\\``![Before](' + BEFORE + ') ![After](' + AFTER + ')`'),
+);
+await expectPass(
+  'an indented table cell may start with a literal hash',
+  B('Before | After', '--- | ---', `    # ![x](${BEFORE}) | ![y](${AFTER})`),
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {

@@ -98,7 +98,7 @@ jobs:
               let out = '';
               let i = 0;
               while (i < line.length) {
-                if (line[i] !== '`') { out += line[i]; i += 1; continue; }
+                if (line[i] !== '`' || escapedAt(line, i)) { out += line[i]; i += 1; continue; }
                 let n = 0;
                 while (line[i + n] === '`') n += 1;
                 let j = i + n;
@@ -203,10 +203,12 @@ jobs:
             const DEST = /^(?:<([^>]*)>|([^<>\s]+))(?:[ \t]+(.*))?$/;
             // A title can start beside the destination or on its own line. Stop at
             // a blank line or the first unescaped closer, without swallowing prose.
+            const interruptsBlock = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-*+][ \t]|1[.)][ \t]|```|~~~|(?:[-*_][ \t]*){3,}$)/;
             const titleEnd = (start, text) => {
               const close = { '"': '"', "'": "'", '(': ')' }[text[0]];
               if (!close) return -1;
               for (let i = start; text.trim(); text = blocks[++i] || '') {
+                if (i > start && interruptsBlock.test(text)) return -1;
                 for (let j = i === start ? 1 : 0; j < text.length; j++) {
                   if (text[j] === '\\') { j++; continue; }
                   if (text[j] === close) return text.slice(j + 1).trim() ? -1 : i;
@@ -250,12 +252,11 @@ jobs:
               .join('\n').replace(/<img\b[^>]*>/gi, (t) => t.replace(/\s*\n\s*/g, ' ')).split('\n');
             // Header cells for every line of every table, so an image row can be matched to its column header.
             const headers = new Map();
-            const interruptsTable = /^[ \t]*(?:#{1,6}[ \t]|>|[-*+][ \t]|\d{1,9}[.)][ \t]|```|~~~)/;
             for (let i = 1; i < lines.length; i++) {
               // Only the first delimiter row starts a table; a delimiter-like body row does not replace its headers.
               if (headers.has(i - 1) || !separator(lines[i]) || !lines[i - 1].includes('|')) continue;
               const head = cells(lines[i - 1]).map(([a, b]) => lines[i - 1].slice(a, b).trim());
-              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsTable.test(lines[j]))); j++) headers.set(j, head);
+              for (let j = i - 1; j < lines.length && (j === i - 1 || (lines[j].includes('|') && !interruptsBlock.test(lines[j]))); j++) headers.set(j, head);
             }
             for (let i = 0; i < lines.length; i++) {
               const line = lines[i];
