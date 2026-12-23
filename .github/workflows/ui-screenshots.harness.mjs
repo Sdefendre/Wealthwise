@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// Keys are the exact Markdown inputs. Values come from GitHub's /markdown
+// endpoint in gfm mode with Sdefendre/Wealthwise as the repository context.
+const rendered = JSON.parse(readFileSync(path.join(here, 'ui-screenshots.rendered.json'), 'utf8'));
 const OWNER = 'Sdefendre';
 const REPO = 'Wealthwise';
 const UI_FILE = 'app/page.tsx';
@@ -50,7 +53,15 @@ const run = async (prBody, files, labels = []) => {
     notice: (m) => notices.push(String(m)),
     setFailed: (m) => failed.push(String(m)),
   };
-  const github = { paginate: async () => files, rest: { pulls: { listFiles: {} } } };
+  const github = { paginate: async () => files, rest: { pulls: {
+    listFiles: {},
+    get: async ({ owner, repo, pull_number, headers }) => {
+      if (owner !== OWNER || repo !== REPO || pull_number !== 1 ||
+          headers.accept !== 'application/vnd.github.full+json') throw new Error('Unexpected PR request');
+      if (!Object.hasOwn(rendered, prBody)) throw new Error('Missing rendered fixture');
+      return { data: { body_html: rendered[prBody] } };
+    },
+  } } };
   const context = {
     payload: { pull_request: { number: 1, body: prBody, labels: labels.map((name) => ({ name })) } },
     repo: { owner: OWNER, repo: REPO },
@@ -353,8 +364,9 @@ await expectFail(
   'an escaped backtick is separate from the opening delimiter',
   B('\\``![Before](' + BEFORE + ') ![After](' + AFTER + ')`'),
 );
-await expectPass(
-  'an indented table cell may start with a literal hash',
+// GitHub closes the table and renders this four-space line as <pre><code>.
+await expectFail(
+  'a code block below a table cannot provide screenshots',
   B('Before | After', '--- | ---', `    # ![x](${BEFORE}) | ![y](${AFTER})`),
 );
 
@@ -379,6 +391,41 @@ await expectFail(
 await expectFail(
   'attribute text cannot supply reference definitions',
   B('![Before][b]', '![After][a]', '', '<img title="', '[b]: ' + BEFORE, '[a]: ' + AFTER, '">'),
+);
+
+await expectPass(
+  'an incomplete image example cannot absorb later references',
+  B('Example: `<img`', '', '![Before][b]', '![After][a]', '', '[b]: <' + BEFORE + '>', '[a]: <' + AFTER + '>'),
+);
+await expectPass(
+  'quoted destinations under wide list markers keep their indentation',
+  B('![Before][b]', '![After][a]', '', '100. Item', '', '     > [b]:', '     > ' + BEFORE, '     > [a]:', '     > ' + AFTER),
+);
+await expectFail(
+  'closing brackets inside code do not make reference images',
+  B('![Before`][b]`', '![After`][a]`', '', '[b]: ' + BEFORE, '[a]: ' + AFTER),
+);
+await expectPass(
+  'backticks in wrapped HTML alt attributes are literal',
+  B('<img alt="`Before', 'screenshot`" src="' + BEFORE + '">', '', '<img alt="`After', 'screenshot`" src="' + AFTER + '">'),
+);
+await expectFail(
+  'invalid fence can start a multiline code span',
+  B('```example`', '![Before](' + BEFORE + ')', '![After](' + AFTER + ')', 'end ```'),
+);
+await expectFail(
+  'lazy paragraph continuation retains its list fence',
+  B('- Example', 'continuation', '    ~~~md', '    ![Before](' + BEFORE + ')', '    ![After](' + AFTER + ')', '    ~~~'),
+);
+
+await expectPass(
+  'a hash inside a real table cell retains column labels',
+  "Before | After\n--- | ---\n| # ![x](https://github.com/user-attachments/assets/aaaa1111) | ![y](https://github.com/user-attachments/assets/bbbb2222) |",
+);
+
+await expectPass(
+  'repo blob and raw URLs remain valid',
+  "![Before](https://github.com/Sdefendre/Wealthwise/blob/main/docs/image.png?raw=true) ![After](https://raw.githubusercontent.com/Sdefendre/Wealthwise/main/docs/other.png)",
 );
 
 // --- summary ------------------------------------------------------------------------
