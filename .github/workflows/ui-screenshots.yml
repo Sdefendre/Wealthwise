@@ -68,15 +68,15 @@ jobs:
             const found = new Set();
             const labels = text => [...text.toLowerCase().matchAll(/\b(before|after)\b/g)].map(m => m[1]);
             const tables = [];
-            let text = '', label = '', ignored = 0, lineHasImage = false;
+            let text = '', label = '', ignored = 0, lineHasScreenshot = false;
             const flush = () => {
-              if (!lineHasImage && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(text)) {
+              if (!lineHasScreenshot && /^\W*(\w+\W+){0,2}(before|after)\b/i.test(text)) {
                 const table = tables.at(-1);
                 if (!table) label = labels(text)[0];
                 else if (table.inCell) table.cellLabel = labels(text)[0];
               }
               text = '';
-              lineHasImage = false;
+              lineHasScreenshot = false;
             };
             const tokens = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:"[^"]*"|'[^']*'|[^'"<>])*>|[^<]+/gi;
             for (const [token] of data.body_html.matchAll(tokens)) {
@@ -103,7 +103,7 @@ jobs:
               if (table && (tag === 'th' || tag === 'td')) {
                 table.inCell = !slash;
                 table.cellLabel = '';
-                lineHasImage = false;
+                lineHasScreenshot = false;
                 table.inHeader = tag === 'th' && !slash;
                 if (!slash) table.column++;
                 else if (tag === 'th') table.headers[table.column] = labels(text);
@@ -114,14 +114,14 @@ jobs:
                 else flush();
               }
               if (tag !== 'img' || slash) continue;
-              // A caption after this image is not a standalone label for the next line.
-              lineHasImage = true;
               const attrs = new Map();
               for (const [, key, value] of token.matchAll(/\s([\w:-]+)="([^"]*)"/g)) {
                 attrs.set(key, value);
               }
               const src = attrs.get('src');
-              if (!hosted(src)) { text = ''; continue; }
+              // Treat decorative images as spacing. Only a screenshot starts a caption.
+              if (!hosted(src)) { text += ' '; continue; }
+              lineHasScreenshot = true;
               let keys = labels(attrs.get('alt') || '');
               if (!keys.length && table) keys = table.headers[table.column] || [];
               if (!keys.length) {

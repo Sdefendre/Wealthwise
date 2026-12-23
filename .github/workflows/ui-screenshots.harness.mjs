@@ -454,6 +454,16 @@ await expectPass(
   "![Before](https://github.com/user-attachments/assets/aaaa1111)\nAfter\n![shot](https://github.com/user-attachments/assets/bbbb2222)",
 );
 
+await expectPass(
+  'decorative badges preserve captions on label lines',
+  "Before ![badge](https://example.org/badge.png)\n\n![x](https://github.com/user-attachments/assets/aaaa1111)\n\n![badge](https://example.org/badge.png) After\n\n![y](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
+await expectPass(
+  'a decorative image between a label and a screenshot is ignored',
+  "Before ![badge](https://example.org/badge.png) ![x](https://github.com/user-attachments/assets/aaaa1111)\n\nAfter ![badge](https://example.org/badge.png) ![y](https://github.com/user-attachments/assets/bbbb2222)",
+);
+
 // --- summary ------------------------------------------------------------------------
 
 if (failures.length) {
