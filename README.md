@@ -109,7 +109,19 @@ These are the scripts in `package.json`. Run them with Bun or npm.
 
 `npm run dev`, `npm run build`, `npm run start`, `npm run lint`, `npm run test`, and `npm run migrate` call the same commands.
 
-Tests cover CSV parsing and the sample fixture (`fixtures/sample-statement.test.ts`) and shared helpers (`lib/utils.test.ts`).
+### Checking CSV imports
+
+Run `bun run test run` for a single pass. To check how an import appears in a different time zone, use `TZ=America/New_York bun run test run` or `TZ=Asia/Tokyo bun run test run`. The [sample statement test](fixtures/sample-statement.test.ts) checks six fictional transactions against the [CSV fixture](fixtures/sample-statement.csv).
+
+For a manual check, open `/dashboard` and import a small synthetic file with this header and these rows.
+
+```csv
+Date,Description,Amount,Category,Account
+2026-01-01,Example deposit,100,Income,Demo
+2026-01-02,"Cafe, Main Street",-12.50,Dining,Demo
+```
+
+The dashboard combines imported transactions with its built-in examples. Compare the change in totals against the initial values. This file should add $100 in income and $12.50 in expenses. CSV parsing happens in the browser and does not use the OCR endpoint.
 
 ### Database
 
