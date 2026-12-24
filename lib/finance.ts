@@ -43,14 +43,10 @@ const SUPPORTED_DATE_FORMATS = [
 ]
 
 export function parseCsvStatement(csv: string): Transaction[] {
-  const lines = csv
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
+  const rows = parseCsvRows(csv)
+  if (!rows.length) return []
 
-  if (!lines.length) return []
-
-  const headers = parseCsvLine(lines[0]).map((header) => header.toLowerCase())
+  const headers = rows[0].map((header) => header.toLowerCase())
   const dateIndex = headers.findIndex((header) => header.includes("date"))
   const descriptionIndex = headers.findIndex((header) =>
     header.includes("description")
@@ -69,9 +65,8 @@ export function parseCsvStatement(csv: string): Transaction[] {
 
   const transactions: Transaction[] = []
 
-  for (let i = 1; i < lines.length; i++) {
-    const cells = parseCsvLine(lines[i])
-    if (!cells.length) continue
+  for (let i = 1; i < rows.length; i++) {
+    const cells = rows[i]
 
     const rawDate = cells[dateIndex]?.trim()
     const rawDescription = cells[descriptionIndex]?.trim()
@@ -96,32 +91,36 @@ export function parseCsvStatement(csv: string): Transaction[] {
   return transactions
 }
 
-function parseCsvLine(line: string): string[] {
-  const result: string[] = []
+function parseCsvRows(csv: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
   let current = ""
   let inQuotes = false
 
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]
-
+  for (let i = 0; i <= csv.length; i++) {
+    const char = csv[i]
     if (char === '"') {
-      if (inQuotes && line[i + 1] === '"') {
+      if (inQuotes && csv[i + 1] === '"') {
         current += '"'
         i++
       } else {
         inQuotes = !inQuotes
       }
-    } else if (char === "," && !inQuotes) {
-      result.push(current)
+    } else if (char === undefined && inQuotes) {
+      throw new Error("Unclosed quoted field in CSV statement.")
+    } else if (!inQuotes && (char === "," || char === "\n" || char === "\r" || char === undefined)) {
+      row.push(current.trim())
       current = ""
+      if (char !== ",") {
+        if (row.some(Boolean)) rows.push(row)
+        row = []
+      }
     } else {
       current += char
     }
   }
 
-  result.push(current)
-
-  return result.map((value) => value.trim())
+  return rows
 }
 
 function parseAmount(value: string): number {
