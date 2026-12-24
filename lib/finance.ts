@@ -324,18 +324,23 @@ export function mergeTransactions(
   existing: Transaction[],
   incoming: Transaction[]
 ): Transaction[] {
-  const seen = new Set<string>()
-  const merged: Transaction[] = []
-
-  const add = (transaction: Transaction) => {
-    const key = `${transaction.date}-${transaction.description}-${transaction.amount}-${transaction.account ?? ""}`
-    if (seen.has(key)) return
-    seen.add(key)
-    merged.push(transaction)
+  const merged = [...existing]
+  // Match each previous occurrence once, so reimporting a file is idempotent
+  // without collapsing equal charges within that file.
+  const key = (row: Transaction) =>
+    JSON.stringify([row.date, row.description, row.amount, row.account ?? ""])
+  const remaining = new Map<string, number>()
+  for (const row of existing) {
+    const id = key(row)
+    remaining.set(id, (remaining.get(id) ?? 0) + 1)
   }
 
-  existing.forEach(add)
-  incoming.forEach(add)
+  for (const row of incoming) {
+    const id = key(row)
+    const count = remaining.get(id) ?? 0
+    if (count > 0) remaining.set(id, count - 1)
+    else merged.push(row)
+  }
 
   return merged.sort(
     (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
