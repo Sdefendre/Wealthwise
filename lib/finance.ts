@@ -125,14 +125,21 @@ function parseCsvLine(line: string): string[] {
 }
 
 function parseAmount(value: string): number {
-  const sanitized = value.replace(/[$,\s]/g, "")
-  if (!sanitized) return 0
-
-  let amount = Number.parseFloat(sanitized.replace(/[()]/g, ""))
-  if (Number.isNaN(amount)) return 0
-
-  const isNegative = sanitized.includes("-") || /\(.+\)/.test(value)
-  return isNegative ? -Math.abs(amount) : amount
+  const compact = value.trim()
+  const accounting = compact.startsWith("(") && compact.endsWith(")")
+  const raw = accounting ? compact.slice(1, -1).trim() : compact
+  const match = raw.match(
+    /^(\$[+-]?|[+-]?\$?)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?(-?)$/
+  )
+  if (match) {
+    const [, prefix, digits, exponent, suffix] = match
+    const amount = Number(digits.replace(/,/g, "") + (exponent ?? ""))
+    const signed = /[+-]/.test(prefix)
+    if (Number.isFinite(amount) && !(signed && suffix) && !(accounting && (signed || suffix))) {
+      return accounting || suffix || prefix.includes("-") ? -amount : amount
+    }
+  }
+  throw new Error("Invalid statement amount. Check the Amount column and try again.")
 }
 
 function normalizeDate(value: string): string {
