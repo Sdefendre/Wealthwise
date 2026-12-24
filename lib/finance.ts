@@ -1,4 +1,4 @@
-import { parse, format } from "date-fns"
+import { parse, format, parseISO } from "date-fns"
 
 export type Transaction = {
   id: string
@@ -217,8 +217,8 @@ export function summarizeTransactions(transactions: Transaction[]): FinancialSum
       totalInvestments += Math.abs(amount)
     }
 
-    const monthKey = format(new Date(transaction.date), "yyyy-MM")
-    const monthLabel = format(new Date(transaction.date), "MMM yyyy")
+    const monthKey = format(parseISO(transaction.date), "yyyy-MM")
+    const monthLabel = format(parseISO(transaction.date), "MMM yyyy")
     if (!monthlyCash.has(monthKey)) {
       monthlyCash.set(monthKey, { month: monthLabel, income: 0, expenses: 0, net: 0 })
     }
@@ -273,7 +273,7 @@ export function summarizeTransactions(transactions: Transaction[]): FinancialSum
 
   const recentTransactions = sortedTransactions.slice(0, 8).map((transaction) => ({
     ...transaction,
-    formattedDate: format(new Date(transaction.date), "MMM d, yyyy"),
+    formattedDate: format(parseISO(transaction.date), "MMM d, yyyy"),
   }))
 
   const accounts = Array.from(accountBalances.entries())
