@@ -143,12 +143,7 @@ function normalizeDate(value: string): string {
     }
   }
 
-  const parsed = new Date(value)
-  if (!Number.isNaN(parsed.getTime())) {
-    return format(parsed, "yyyy-MM-dd")
-  }
-
-  return value
+  throw new Error("Invalid statement date. Check the Date column and try again.")
 }
 
 function inferCategory(description: string): string {
